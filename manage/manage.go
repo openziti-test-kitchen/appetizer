@@ -2,9 +2,12 @@ package manage
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"github.com/openziti/edge-api/rest_management_api_client"
+	"github.com/openziti/edge-api/rest_management_api_client/authenticator"
 	"github.com/openziti/edge-api/rest_management_api_client/identity"
 	"github.com/openziti/edge-api/rest_management_api_client/service"
 	"github.com/openziti/edge-api/rest_management_api_client/service_policy"
@@ -204,11 +207,63 @@ func CreateService(serviceName string, attribute string) {
 }
 
 func CreateIdentity(identType rest_model.IdentityType, identityName string, attributes *rest_model.Attributes) *identity.CreateIdentityCreated {
+	ident, err := createIdentity(identType, identityName, attributes, &rest_model.IdentityCreateEnrollment{Ott: true})
+	if err != nil {
+		fmt.Println(err)
+		logrus.Fatal("failed to create the identity")
+	}
+
+	return ident
+}
+
+// CreateUpdbIdentity creates an identity that authenticates with a username and
+// password instead of a certificate, and returns the credentials.
+//
+// This exists for the browser client. OpenZiti certificate authentication is
+// mutual TLS, and no JavaScript api can attach a client certificate to a request,
+// so a page has no way to use a certificate identity no matter how it was
+// enrolled. A username and password go over in the request body, which a browser
+// can do.
+//
+// The identity is created with no enrollment at all - the authenticator is
+// attached directly, so there is no second round trip for the caller and no
+// unused enrollment left lying around.
+func CreateUpdbIdentity(identType rest_model.IdentityType, identityName string, attributes *rest_model.Attributes) (string, string, error) {
+	ident, err := createIdentity(identType, identityName, attributes, nil)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to create the identity %s: %w", identityName, err)
+	}
+
+	password, err := generatePassword()
+	if err != nil {
+		return "", "", err
+	}
+
+	method := "updb"
+	identityId := ident.Payload.Data.ID
+	p := authenticator.NewCreateAuthenticatorParams()
+	p.Authenticator = &rest_model.AuthenticatorCreate{
+		IdentityID: &identityId,
+		Method:     &method,
+		Username:   identityName,
+		Password:   password,
+	}
+	p.SetTimeout(30 * time.Second)
+
+	if _, err := client.Authenticator.CreateAuthenticator(p, nil); err != nil {
+		// the identity is useless without an authenticator, so don't leave it behind
+		DeleteIdentity(identityName)
+		return "", "", fmt.Errorf("failed to create a username/password authenticator for %s: %w", identityName, err)
+	}
+
+	logrus.Infof("created identity %s with a username/password authenticator", identityName)
+	return identityName, password, nil
+}
+
+func createIdentity(identType rest_model.IdentityType, identityName string, attributes *rest_model.Attributes, enrollment *rest_model.IdentityCreateEnrollment) (*identity.CreateIdentityCreated, error) {
 	var isAdmin bool
 	i := &rest_model.IdentityCreate{
-		Enrollment: &rest_model.IdentityCreateEnrollment{
-			Ott: true,
-		},
+		Enrollment:                enrollment,
 		IsAdmin:                   &isAdmin,
 		Name:                      &identityName,
 		RoleAttributes:            attributes,
@@ -220,13 +275,17 @@ func CreateIdentity(identType rest_model.IdentityType, identityName string, attr
 	p := identity.NewCreateIdentityParams()
 	p.Identity = i
 
-	ident, err := client.Identity.CreateIdentity(p, nil)
-	if err != nil {
-		fmt.Println(err)
-		logrus.Fatal("failed to create the identity")
-	}
+	return client.Identity.CreateIdentity(p, nil)
+}
 
-	return ident
+// generatePassword makes a throwaway password for a demo identity. These are
+// handed to whoever asks, so they only need to be unguessable, not memorable.
+func generatePassword() (string, error) {
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("could not generate a password: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 func EnrollIdentity(identityName string) *ziti.Config {

@@ -6,6 +6,10 @@ echo "building appetizer"
 go build -o build/appetizer main.go
 ls -l build/appetizer
 
+# the browser client is served out of http_content, so it has to exist before the
+# image is built
+./buildWasm.sh
+
 echo "<html><body>$(git rev-parse --short HEAD)</body></html>" > http_content/version.html
 
 

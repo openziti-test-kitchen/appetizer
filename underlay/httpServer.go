@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"openziti-test-kitchen/appetizer/clients/common"
 	"openziti-test-kitchen/appetizer/manage"
+	"openziti-test-kitchen/appetizer/static"
 	"os"
 	"strings"
 	"text/template"
@@ -78,8 +79,9 @@ func (u Server) Start() {
 	mux.Handle("/messages", http.HandlerFunc(u.messagesHandler))
 	mux.Handle("/getinvite", http.HandlerFunc(u.inviteHandler))
 	mux.Handle("/sample", http.HandlerFunc(u.sample))
+	mux.Handle("/sample-updb", http.HandlerFunc(u.sampleUpdb))
 	mux.Handle("/meta", http.HandlerFunc(u.meta))
-	mux.Handle("/", http.FileServer(http.Dir("http_content")))
+	mux.Handle("/", static.Precompressed(http.Dir("http_content")))
 
 	// Get the current working directory
 	wd, err := os.Getwd()
@@ -327,8 +329,60 @@ func (u Server) sample(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(jwtToken))
 }
 
+// sampleUpdb is the username/password counterpart to sample. Instead of a
+// one time token that enrolls into a certificate, it hands back credentials the
+// caller can authenticate with directly.
+//
+// The browser client needs this. Certificate authentication is mutual TLS and a
+// web page cannot present a client certificate, so a certificate identity is
+// unusable from a browser however it was obtained.
+func (u Server) sampleUpdb(w http.ResponseWriter, r *http.Request) {
+	name := u.scopedName(common.GetRandomName())
+	manage.DeleteIdentity(name)
+
+	username, password, err := manage.CreateUpdbIdentity(
+		rest_model.IdentityTypeUser,
+		name,
+		&rest_model.Attributes{u.scopedName("demo.clients")},
+	)
+	if err != nil {
+		logrus.Errorf("could not create a username/password identity: %v", err)
+		http.Error(w, "Could not create an identity", http.StatusInternalServerError)
+		return
+	}
+
+	response := map[string]string{
+		"identity": name,
+		"username": username,
+		"password": password,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(response)
+}
+
+// browserController is the controller url handed to the browser client, which
+// cannot work it out for itself: a username/password credential carries no
+// address, and a controller advertises only the hostname sdk clients use even when
+// it is reachable under another.
+//
+// The controller the appetizer manages is the default and is correct whenever the
+// same hostname serves browsers - it needs a publicly trusted certificate and
+// permissive CORS to do so. Networks that put a separate hostname in front of the
+// client API for browsers set OPENZITI_BROWSER_CTRL to it.
+func browserController() string {
+	if browserCtrl := strings.TrimSpace(os.Getenv("OPENZITI_BROWSER_CTRL")); browserCtrl != "" {
+		return browserCtrl
+	}
+	return manage.CtrlAddress
+}
+
 func (u Server) meta(w http.ResponseWriter, r *http.Request) {
-	response := map[string]string{"qualifier": u.instanceIdentifier}
+	response := map[string]string{
+		"qualifier":         u.instanceIdentifier,
+		"browserController": browserController(),
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

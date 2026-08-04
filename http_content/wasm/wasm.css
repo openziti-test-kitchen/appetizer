@@ -1,0 +1,310 @@
+:root {
+  --ziti-blue: #006cff;
+  --ziti-navy: #002567;
+  --ziti-slate: #46515e;
+  --page: #f6f7fb;
+}
+
+html {
+  background-color: var(--page);
+}
+
+body {
+  margin: 0;
+  font-size: 16px;
+  font-family: 'Open Sans', Arial, sans-serif;
+  color: var(--ziti-slate);
+  min-height: 100vh;
+}
+
+/* the same skewed gradient the rest of the appetizer uses */
+.gradientbg {
+  position: absolute;
+  top: -1000px;
+  left: 0;
+  right: 0;
+  transform-origin: 0 50%;
+  height: 1400px;
+  background: linear-gradient(80deg, rgba(244, 4, 77, 1) 0%, rgba(0, 108, 254, 1) 100%);
+  transform: skewY(-11deg);
+}
+
+main {
+  position: relative;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 16px 60px;
+}
+
+header {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+h1 {
+  font-family: 'Russo One', Arial, sans-serif;
+  font-weight: 400;
+  font-size: 1.9rem;
+  line-height: 2.2rem;
+  color: #ffffff;
+  margin: 0 0 12px;
+}
+
+h2 {
+  font-weight: 300;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  color: rgba(255, 255, 255, 0.92);
+  margin: 0 auto;
+  max-width: 560px;
+}
+
+.card {
+  background: rgba(246, 247, 251, 0.94);
+  border-radius: 20px;
+  box-shadow: 0 5px 25px 0 rgba(0, 0, 0, 0.12);
+  padding: 24px;
+  margin-bottom: 20px;
+}
+
+@supports ((-webkit-backdrop-filter: saturate(180%) blur(20px)) or (backdrop-filter: saturate(180%) blur(20px))) {
+  .card {
+    background: rgba(246, 247, 251, 0.85);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+}
+
+label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  text-transform: uppercase;
+  color: #434c5e;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.step .dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #cfd6e4;
+  margin-top: 5px;
+  flex: 0 0 auto;
+  transition: background 0.3s ease;
+}
+
+.step.working .dot {
+  background: #ffbf00;
+}
+
+.step.done .dot {
+  background: #00c853;
+}
+
+.step.failed .dot {
+  background: #f4044d;
+}
+
+.step-title {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--ziti-navy);
+}
+
+.step-detail {
+  font-size: 13px;
+  color: var(--ziti-slate);
+  word-break: break-word;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+button[name='action'],
+button[name='dont'] {
+  padding: 0 22px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: 'Open Sans', Arial, sans-serif;
+  text-transform: uppercase;
+  line-height: 44px;
+  height: 46px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+button[name='action'] {
+  background-color: var(--ziti-blue);
+  color: #ffffff;
+  box-shadow: 0 3px 9px 0 rgba(2, 115, 251, 0.3);
+}
+
+button[name='dont'] {
+  background-color: #ffffff;
+  color: #434c5e;
+  box-shadow: 0 5px 20px 0 rgba(0, 0, 0, 0.05);
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(97%);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.tiny {
+  height: 24px;
+  line-height: 22px;
+  padding: 0 10px;
+  font-size: 10px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.hint {
+  font-size: 13px;
+  line-height: 1.4rem;
+  margin: 18px 0 0;
+}
+
+.error {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(244, 4, 77, 0.08);
+  border: 1px solid rgba(244, 4, 77, 0.35);
+  color: #a3002f;
+  font-size: 13px;
+  line-height: 1.4rem;
+  word-break: break-word;
+}
+
+.messages {
+  height: 240px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 2px solid #ffffff;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 14px;
+}
+
+.messages .placeholder {
+  color: #8a93a2;
+  font-size: 13px;
+}
+
+.msg {
+  margin-bottom: 8px;
+  line-height: 1.35rem;
+  word-break: break-word;
+}
+
+.msg .who {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #8a93a2;
+}
+
+.msg.sent .what {
+  color: var(--ziti-navy);
+}
+
+.msg.received .what {
+  color: #0a7d2f;
+}
+
+.msg.system .what {
+  color: #8a5b00;
+}
+
+.sendrow {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.sendrow input {
+  flex: 1 1 auto;
+  height: 46px;
+  padding: 0 14px;
+  font-size: 1rem;
+  color: #434c5e;
+  border: 2px solid #ffffff;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.sendrow input:focus {
+  outline: none;
+  border-color: var(--ziti-blue);
+}
+
+.log {
+  height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  background: #1f2430;
+  color: #d7dce6;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.35rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+footer {
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+footer a {
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+footer a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 600px) {
+  main {
+    padding-top: 20px;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+    line-height: 1.8rem;
+  }
+}
