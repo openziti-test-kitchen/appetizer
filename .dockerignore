@@ -1,0 +1,12 @@
+.git
+.idea
+.run
+build
+appetizer
+
+# local docker compose network state - pki, database, router identity
+.ziti
+
+# identities and enrollment tokens
+*.jwt
+*.json
