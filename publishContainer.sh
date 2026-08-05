@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-#use to build with no deps: CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o build/appetizer .
-echo "building appetizer"
-go build -o build/appetizer main.go
-ls -l build/appetizer
-
-# the browser client is served out of http_content, so it has to exist before the
-# image is built
+# the go binary is compiled inside the image build so that buildx cross compiles it
+# for each target platform - see the Dockerfile. The browser client is not, because
+# it is architecture independent and is served as a static file, so it has to exist
+# before the image is built.
 ./buildWasm.sh
 
 echo "<html><body>$(git rev-parse --short HEAD)</body></html>" > http_content/version.html

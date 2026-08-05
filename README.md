@@ -45,31 +45,73 @@ go run .\main.go
 
 ## Running with Docker Compose
 
-The `docker-compose.yml` file spins up a full local stack: a ziti quickstart controller and an appetizer
-instance named `local`, available at http://localhost:18000.
+`docker-compose.yml` brings up a local stack of three services:
+
+| Service | What it is |
+|---|---|
+| `quickstart` | a ziti controller, run with `--no-router` so the router below can be configured for browsers |
+| `router` | an edge router serving both a `tls` listener for the command line clients and a `wss` listener for the browser client, on one port |
+| `appetizer` | this project, namespaced as `local`, at http://localhost:18000 |
 
 ```bash
 docker compose up
 ```
 
-The controller runs inside Docker under the hostname `quickstart`. Clients running on the host need to
-resolve that name, so add this line to `/etc/hosts` (Linux/macOS) or
-`C:\Windows\System32\drivers\etc\hosts` (Windows) before running any client:
+The controller's PKI, database and the router's identity are written to `./.ziti`, which is gitignored. Delete
+that directory to start the network over.
 
-```
-127.0.0.1 quickstart
-```
+### Addressing
 
-Without this, clients will fail with an error like:
-```
-could not retrieve token URL certificate: could not contact remote server [https://quickstart:1280]
-```
+The controller and router advertise themselves as `quickstart.127.0.0.1.nip.io` and
+`router.127.0.0.1.nip.io`. nip.io resolves any `*.127.0.0.1.nip.io` name to `127.0.0.1`, so everything on the
+host - the command line clients and the browser alike - reaches them through the published ports with no
+`/etc/hosts` entry. Inside the compose network, network aliases on both services point the same two names at
+the containers instead, so the services reach each other by the same addresses they advertise.
 
-Once the stack is up and `/etc/hosts` is set, run a client against the `local`-namespaced services:
+Clients are told where to connect by the network rather than by configuration, so an advertised name has to
+resolve both inside the compose network and on the host. The aliases are what let one name do both.
+
+With the stack up, run a command line client against the `local`-namespaced services:
 
 ```bash
 go run clients/reflect.go local_reflectService <your-jwt-file>
 ```
+
+If your DNS refuses to return `127.0.0.1` for an external name - some resolvers strip such answers as DNS
+rebinding protection - nip.io will not resolve, and hosts file entries for the two names are the fallback:
+
+```
+127.0.0.1 quickstart.127.0.0.1.nip.io router.127.0.0.1.nip.io
+```
+
+### Also running the browser client locally
+
+The browser client needs two more things, because everything it talks to is reached through the browser rather
+than through the sdk.
+
+**Trust the stack's CA.** The controller and the router both present certificates from the ziti CA that
+`docker compose up` generates in `./.ziti`. Install its root into your trust store once:
+
+```
+.ziti/pki/root-ca/certs/root-ca.cert
+```
+
+On macOS, open it in Keychain Access and mark it trusted for SSL; on Linux, add it to the system store your
+browser reads; on Windows, import it under Trusted Root Certification Authorities. Deleting `./.ziti`
+regenerates the CA, so the installed root has to be replaced along with it.
+
+Nothing else needs configuring. Both the controller and the router are reachable from the browser at their
+nip.io names, and the controller already sends permissive CORS headers, so `OPENZITI_BROWSER_CTRL` can stay
+unset - the page is given `OPENZITI_CTRL`, which here is an address the browser can use.
+
+**Use an appetizer image that has the browser client.
+stack at it:
+
+```bash
+docker compose up
+```
+
+Then open http://localhost:18000/wasm/. 
 
 ## The Browser (WASM) Client
 
@@ -131,8 +173,8 @@ Those endpoints are proxied rather than fetched cross-origin because an appetize
 
 ### Choosing a credential
 
-A browser can use any credential that travels in the request itself, and cannot use one that has to be
-presented during the TLS handshake. That rules out exactly one option and leaves two:
+A browser can use any credential that travels in the request itself, and none that has to be presented during
+the TLS handshake:
 
 * **Certificate identities do not work from a page.** OpenZiti certificate authentication is **mutual TLS**,
   and no JavaScript api can attach a client certificate to a request, so authentication fails with
@@ -140,23 +182,21 @@ presented during the TLS handshake. That rules out exactly one option and leaves
   web api to install one, and the private key would have to leave the page to do it.
 * **Username and password**, which this demo uses. `/sample-updb` creates an identity with a UPDB
   authenticator attached directly and returns the credentials, so an appetizer can hand out a working identity
-  on the spot with no identity provider to configure. That convenience is the whole reason it is the demo's
-  choice.
+  on the spot with no identity provider to configure.
 * **OIDC, via an external JWT signer on the network** - a bearer token in a header, which a browser sends
   happily. A production deployment can authenticate this way, which leaves identity with an identity provider
   instead of having the application mint credentials of its own. The sdk supports it through
   `edge-apis.NewJwtCredentials`; it needs an `ext-jwt-signer` configured on the network and something to obtain
   the token, which is why this demo does not use it.
 
-Two further adjustments in `clients/wasm/main.go` are what make the username/password path work in a browser:
+Two adjustments in `clients/wasm/main.go` make the username/password path work in a browser:
 
 * **Legacy authentication is pinned** (`pinLegacyAuth`). When a controller advertises OIDC the sdk switches to
   it, and that flow posts the credentials to the authorize endpoint and reads an auth request id back out of a
   response *header*. Script can only see headers a server lists in `Access-Control-Expose-Headers`, so unless
   the controller exposes `auth-request-id` it dead-ends with
   `could not find auth request id header from authorize endpoint`. Legacy authentication returns its token in
-  the body, which is always readable. This is about the sdk performing that exchange on behalf of a
-  username/password; it is not an argument against OIDC as a deployment choice.
+  the body, which is always readable.
 * **The controller CA pool is supplied explicitly** (`controllerCaPool`, fetched from the controller's
   `/.well-known/est/cacerts`). A UPDB identity enrolls nothing, so it carries no ca bundle, and a wasm build
   has no system trust store to fall back on.
@@ -166,12 +206,12 @@ Two further adjustments in `clients/wasm/main.go` are what make the username/pas
 Reaching a router is two layers: the browser opens a WebSocket to the router's `wss` address, and the sdk then
 runs a *second*, ziti TLS handshake inside it. Two things about that inner handshake matter.
 
-**The certificate on it is the router's publicly trusted one, not a ziti-signed one.** The ziti CA pool - the
-right pool for the controller - is the wrong pool here, and using it fails with
-`x509: certificate signed by unknown authority` followed by `no edge routers connected in time`. Public roots
-are needed, and a wasm build has no system trust store, so `clients/wasm/main.go` imports
-`golang.org/x/crypto/x509roots/fallback` for Mozilla's root list and points `RootCAs` at
-`x509.SystemCertPool()`.
+**Its root pool is not the controller's.** The certificate a router presents there may be ziti-signed, as in a
+self-contained network, or publicly trusted, where the `wss` address is fronted with one. `routerTrustPool`
+trusts both: Mozilla's root list, which a wasm build only has because of the
+`golang.org/x/crypto/x509roots/fallback` import - `x509.SystemCertPool` is empty here otherwise - together with
+the controller's ca bundle. Supplying the wrong one fails with `x509: certificate signed by unknown authority`
+followed by `no edge routers connected in time`.
 
 **The sdk chooses the identity for that handshake in `CtrlClient.GetIdentity`, which prefers credentials
 implementing `edge-apis.IdentityProvider`.** That interface is the only hook for supplying the TLS config, so
@@ -190,20 +230,47 @@ OpenZiti network therefore has to offer:
 
 1. **At least one edge router advertising a `wss` address.** Routers offering only `tls:` are invisible to the
    browser client. A plain `ws` binding will not do either - the parser compiled into a `js/wasm` build is
-   `wss` only.
+   `wss` only. The `wss` listener can share a port with the `tls` one, as it does in `docker/router.yaml`: the
+   TLS listener underneath is shared per bind address and selects a config per connection from the ALPN
+   protocols in the ClientHello, where sdk clients ask for `ziti-edge` and browsers ask for `http/1.1` or `h2`.
 2. **Browser-trusted certificates on the controller's edge client API and on that `wss` address**, plus CORS
    allowing the origin the page is served from. Authentication and the router WebSocket both go through the
    browser, which has no way to skip certificate verification.
+3. **A `wss` listener that does not demand a client certificate.** A router wraps its identity so that every
+   TLS handshake requires a peer certificate, which a browser cannot present. The handshake is rejected with
+   `no client certificate presented` in the router log, while the page only reports
+   `no edge routers connected in time`. Giving the `wss` transport its own identity avoids the wrapper:
 
-The `ziti edge quickstart` used by `docker-compose.yml` satisfies neither: its PKI is self-signed and its
-router has no `wss` binding. The command line clients are unaffected - they build a trust pool from the
-enrollment token - so use those against a quickstart, and point the browser client at a network that meets the
-two requirements above.
+   ```yaml
+   transport:
+     wss:
+       identity:
+         server_cert: "/ziti/router/router.server.chain.cert"
+         server_key:  "/ziti/router/router.key"
+         ca:          "/ziti/router/router.cas"
+   ```
+
+   Those can be the router's own enrolled certificates, as they are here, or a separate publicly trusted
+   certificate if the `wss` address is fronted with one. Because these files are created *by* enrollment,
+   `docker/router-bootstrap.sh` enrolls with a copy of the config truncated before this section - which is why
+   it is last in the file.
+
+"Browser-trusted" does not have to mean publicly trusted. The docker compose stack meets all three
+requirements with the ziti CA it generates for itself, and a browser accepts the certificates on both the
+controller and the router once that CA is installed locally. See
+[Also running the browser client locally](#also-running-the-browser-client-locally).
+
+Reaching a `wss` router from a **host** Go build rather than a browser takes two extra steps. The listener
+dispatches on ALPN, offering `h2` and `http/1.1`, which browsers negotiate automatically and host builds do not
+send by default - without it the router logs `not handler for requested protocols []` and the client sees a
+bare TLS error. A host build also registers only the `tls` address parser, so it needs
+`transport.AddAddressParser(wss.AddressParser{})`.
 
 ## Building and Publishing the Container
 
-`publishContainer.sh` builds the Go binary, embeds the current git SHA into `http_content/version.html`,
-and builds a multi-arch Docker image (`linux/amd64` and `linux/arm64`).
+`publishContainer.sh` builds the browser client, embeds the current git SHA into `http_content/version.html`,
+and builds a multi-arch Docker image (`linux/amd64` and `linux/arm64`). The Go binary is compiled inside the
+image build so that buildx cross compiles it for each platform.
 
 **Push to Docker Hub** (tags as `openziti/appetizer:latest`):
 ```bash

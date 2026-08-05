@@ -120,40 +120,62 @@ func (a *app) connectWithPassword(username, password, serviceName, controllerUrl
 	cfg := &ziti.Config{ZtAPI: clientApiUrl(controllerUrl)}
 	credentials := edge_apis.NewUpdbCredentials(username, password)
 
-	// A username/password identity has no enrolled ca bundle, and wasm has no
-	// system root store to fall back on, so the sdk would have nothing to verify
-	// the edge router against. Ziti runs its own TLS inside the websocket to the
-	// router, which is why a publicly trusted wss hostname isn't sufficient on its
-	// own - the pool has to be supplied here.
-	pool, err := controllerCaPool(cfg.ZtAPI)
+	// a username/password identity enrolls nothing, so it carries no ca bundle of
+	// its own; both the controller connection and the router handshake need one
+	// supplied here
+	cas, err := controllerCas(cfg.ZtAPI)
 	if err != nil {
 		return nil, err
 	}
-	credentials.CaPool = pool
+	credentials.CaPool = poolOf(cas)
 	cfg.Credentials = credentials
 
-	return a.dial(cfg, serviceName)
+	return a.dial(cfg, serviceName, cas)
 }
 
-// controllerCaPool fetches the controller's ca bundle over the browser's own
-// verified connection and builds a pool from it.
-func controllerCaPool(clientApi string) (*x509.CertPool, error) {
+// controllerCas fetches the controller's ca bundle over the browser's own verified
+// connection.
+func controllerCas(clientApi string) ([]*x509.Certificate, error) {
 	cas := enroll.FetchCertificates(clientApi, x509.NewCertPool())
 	if len(cas) == 0 {
 		return nil, fmt.Errorf("could not fetch the ca bundle from %s - check that it is reachable from this "+
-			"browser, presents a publicly trusted certificate and allows cross origin requests", clientApi)
-	}
-
-	pool := x509.NewCertPool()
-	for _, ca := range cas {
-		pool.AddCert(ca)
+			"browser, presents a certificate it trusts and allows cross origin requests", clientApi)
 	}
 	logrus.Infof("trusting %d ca certificate(s) from the controller", len(cas))
-	return pool, nil
+	return cas, nil
+}
+
+func poolOf(certs []*x509.Certificate) *x509.CertPool {
+	pool := x509.NewCertPool()
+	for _, cert := range certs {
+		pool.AddCert(cert)
+	}
+	return pool
+}
+
+// routerTrustPool is what the sdk verifies an edge router against on its own TLS
+// handshake inside the browser's WebSocket.
+//
+// It holds both public roots and the controller's ca bundle, because either can be
+// what a router presents there. A router fronted by a publicly trusted certificate
+// needs the public roots, which a wasm build only has because of the
+// x509roots/fallback import - x509.SystemCertPool is otherwise empty here. A router
+// presenting its ziti certificate, as a self-contained network's will, needs the
+// controller's bundle. Trusting both means neither topology needs configuring.
+func routerTrustPool(controllerCas []*x509.Certificate) *x509.CertPool {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		logrus.Warn("no public root certificates available, trusting only the controller's ca bundle")
+		pool = x509.NewCertPool()
+	}
+	for _, cert := range controllerCas {
+		pool.AddCert(cert)
+	}
+	return pool
 }
 
 // dial authenticates the config against the controller and connects to a service.
-func (a *app) dial(cfg *ziti.Config, serviceName string) (any, error) {
+func (a *app) dial(cfg *ziti.Config, serviceName string, controllerCas []*x509.Certificate) (any, error) {
 	// a browser can only reach routers over wss, so don't let the sdk waste time
 	// on the tls addresses the controller also advertises
 	options := *ziti.DefaultOptions
@@ -173,7 +195,7 @@ func (a *app) dial(cfg *ziti.Config, serviceName string) (any, error) {
 		return nil, fmt.Errorf("could not authenticate with the controller at %s: %w", cfg.ZtAPI, err)
 	}
 
-	useBrowserTrustForRouters(zitiCtx, cfg.Credentials)
+	useBrowserTrustForRouters(zitiCtx, cfg.Credentials, routerTrustPool(controllerCas))
 
 	identityName := ""
 	if detail, idErr := zitiCtx.GetCurrentIdentity(); idErr == nil && detail != nil && detail.Name != nil {
@@ -196,18 +218,13 @@ func (a *app) dial(cfg *ziti.Config, serviceName string) (any, error) {
 	}, nil
 }
 
-// browserIdentity overrides the TLS config used for the sdk's own handshake to an
-// edge router so that it verifies against browser-trusted roots.
-//
-// Connecting to a router is two layers: the browser opens a WebSocket to the
-// router's wss address, then the sdk runs a second ziti TLS handshake inside it.
-// The certificate on that inner handshake is the router's publicly trusted one,
-// not a ziti-signed one, so the ziti CA pool is the wrong pool for it - using it
-// fails with 'x509: certificate signed by unknown authority'. What is needed is
-// the public root store, which a wasm build does not have until the
-// x509roots/fallback import above supplies one.
+// browserIdentity overrides the root pool used for the sdk's own TLS handshake to
+// an edge router. Connecting to a router is two layers: the browser opens a
+// WebSocket to the router's wss address, then the sdk runs a second ziti TLS
+// handshake inside it, and that second one is what this pool is for.
 type browserIdentity struct {
 	identity.Identity
+	roots *x509.CertPool
 }
 
 func (b *browserIdentity) ClientTLSConfig() *tls.Config {
@@ -215,13 +232,7 @@ func (b *browserIdentity) ClientTLSConfig() *tls.Config {
 	if cfg == nil {
 		cfg = &tls.Config{}
 	}
-	// thanks to the x509roots/fallback import this is Mozilla's root list rather
-	// than the empty pool wasm would otherwise hand back
-	roots, err := x509.SystemCertPool()
-	if err != nil {
-		roots = x509.NewCertPool()
-	}
-	cfg.RootCAs = roots
+	cfg.RootCAs = b.roots
 	return cfg
 }
 
@@ -241,7 +252,7 @@ func (c *identityProviderCredentials) GetIdentity() identity.Identity {
 // on the api session certificate the controller issues during authentication.
 // That certificate is what identifies this client to the router on the inner
 // handshake - it stands in for the client certificate a browser cannot present.
-func useBrowserTrustForRouters(zitiCtx ziti.Context, credentials edge_apis.Credentials) {
+func useBrowserTrustForRouters(zitiCtx ziti.Context, credentials edge_apis.Credentials, roots *x509.CertPool) {
 	impl, ok := zitiCtx.(*ziti.ContextImpl)
 	if !ok || impl.CtrlClt == nil {
 		logrus.Warn("could not reach the controller client to set up router trust")
@@ -260,9 +271,9 @@ func useBrowserTrustForRouters(zitiCtx ziti.Context, credentials edge_apis.Crede
 
 	impl.CtrlClt.Credentials = &identityProviderCredentials{
 		Credentials: credentials,
-		id:          &browserIdentity{Identity: sdkIdentity},
+		id:          &browserIdentity{Identity: sdkIdentity, roots: roots},
 	}
-	logrus.Info("edge router connections will verify against browser-trusted roots")
+	logrus.Info("edge router connections will verify against public roots and the controller's ca bundle")
 }
 
 // pinLegacyAuth keeps the sdk on the legacy authentication endpoints instead of
