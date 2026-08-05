@@ -17,7 +17,7 @@ This project requires a working knowledge of go, basic git knowledge, basic term
 | `OPENZITI_PWD` | yes | | Admin password for the controller |
 | `OPENZITI_DEMO_INSTANCE` | no | hostname | Instance name used to namespace services. Set to `prod` to use unprefixed service names. |
 | `OPENZITI_RECREATE_NETWORK` | no | `true` | When `true`, recreates the OpenZiti network config on startup. Set to `false` to skip recreation and reuse existing config. |
-| `OPENZITI_BROWSER_CTRL` | no | `OPENZITI_CTRL` | Controller URL for the browser client, published to the page by `/meta`. Set it only when browsers reach the client API at a different hostname than sdk clients. See [The Browser (WASM) Client](#the-browser-wasm-client). |
+| `OPENZITI_CTRL_PUBLIC` | no | `OPENZITI_CTRL` | Controller URL for the browser client, published to the page by `/meta`. Set it only when browsers reach the client API at a different hostname than sdk clients. See [The Browser (WASM) Client](#the-browser-wasm-client). |
 
 ## Running the server locally
 
@@ -95,7 +95,7 @@ The browser client needs two more things, because everything it talks to is reac
 
 On macOS, open it in Keychain Access and mark it trusted for SSL; on Linux, add it to the system store your browser reads; on Windows, import it under Trusted Root Certification Authorities. Deleting `./.ziti` regenerates the CA, so the installed root has to be replaced along with it.
 
-Nothing else needs configuring. Both the controller and the router are reachable from the browser at their nip.io names, and the controller already sends permissive CORS headers, so `OPENZITI_BROWSER_CTRL` can stay unset - the page is given `OPENZITI_CTRL`, which here is an address the browser can use.
+Nothing else needs configuring. Both the controller and the router are reachable from the browser at their nip.io names, and the controller already sends permissive CORS headers, so `OPENZITI_CTRL_PUBLIC` can stay unset - the page is given `OPENZITI_CTRL`, which here is an address the browser can use.
 
 **Use an appetizer image that has the browser client.
 
@@ -133,7 +133,7 @@ username/password credential carries no controller address, unlike an enrolled i
 
 By default that is `OPENZITI_CTRL`, the controller the appetizer already manages, which is the right answer whenever the same hostname also serves browsers - it needs a publicly trusted certificate and permissive CORS to do so.
 
-Set `OPENZITI_BROWSER_CTRL` when browsers reach the client API somewhere other than `OPENZITI_CTRL` - for instance where a publicly trusted hostname is placed in front of the client API and the sdk-facing hostname presents a ziti-signed certificate a browser will reject. That address cannot be discovered: a controller advertises only the sdk-facing hostname in its `/version` response, even when reached through another one, so it has to be configured. The page also accepts `?ctrl=<url>` to try one without a redeploy.
+Set `OPENZITI_CTRL_PUBLIC` when browsers reach the client API somewhere other than `OPENZITI_CTRL` - for instance where a publicly trusted hostname is placed in front of the client API and the sdk-facing hostname presents a ziti-signed certificate a browser will reject. That address cannot be discovered: a controller advertises only the sdk-facing hostname in its `/version` response, even when reached through another one, so it has to be configured. The page also accepts `?ctrl=<url>` to try one without a redeploy.
 
 ### Working on the page
 

@@ -153,7 +153,7 @@ async function readMeta() {
   if (state.controller) {
     log("using the controller at " + state.controller);
   } else {
-    log("no browser reachable controller configured - set OPENZITI_BROWSER_CTRL on the server, or pass ?ctrl=");
+    log("no browser reachable controller configured - set OPENZITI_CTRL_PUBLIC on the server, or pass ?ctrl=");
   }
   setStep("connect", null, "will dial " + state.service);
 }
