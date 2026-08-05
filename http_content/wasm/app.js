@@ -15,6 +15,16 @@ function storedUpdb() {
   }
 }
 
+// where to reach the appetizer. Empty means the origin serving this page, which is
+// the normal case; ?appetizer= points it at one running elsewhere, which its /meta
+// and /sample-updb allow cross origin.
+const APPETIZER = (new URLSearchParams(location.search).get("appetizer") || "").replace(/\/$/, "");
+const appetizerUrl = (path) => APPETIZER + path;
+
+// an identity name to ask for, passed in the url by the landing page. Without one
+// the appetizer generates a random name.
+const REQUESTED_NAME = (new URLSearchParams(location.search).get("name") || "").trim();
+
 const state = {
   ready: false,
   // a throwaway username and password. a browser cannot use a certificate
@@ -61,10 +71,7 @@ function log(line) {
 
 function addMessage(kind, who, what) {
   const box = el("messages");
-  const placeholder = box.querySelector(".placeholder");
-  if (placeholder) {
-    placeholder.remove();
-  }
+  el("messagesPlaceholder").hidden = true;
   const div = document.createElement("div");
   div.className = "msg " + kind;
   const whoEl = document.createElement("span");
@@ -78,13 +85,33 @@ function addMessage(kind, who, what) {
   box.scrollTop = box.scrollHeight;
 }
 
+function clearMessages() {
+  el("messages").querySelectorAll(".msg").forEach((msg) => msg.remove());
+  el("messagesPlaceholder").hidden = false;
+}
+
+// Two buttons cover four actions, because the pairs are mutually exclusive: an
+// identity is either held or not, a connection is either up or not. The name
+// attribute carries the styling, so undoing an action always reads as the quieter
+// of the pair.
 function updateButtons() {
   const hasIdentity = !!state.updb;
-  el("updbButton").disabled = state.busy || !state.ready || hasIdentity;
-  el("connectButton").disabled = state.busy || !state.ready || !hasIdentity || state.connected;
-  el("disconnectButton").disabled = state.busy || !state.connected;
-  el("forgetButton").disabled = state.busy || !hasIdentity || state.connected;
-  el("message").disabled = !state.connected;
+  const blocked = state.busy || !state.ready;
+
+  const identity = el("identityButton");
+  identity.textContent = hasIdentity ? "Forget Identity" : "Get an Identity";
+  identity.name = hasIdentity ? "dont" : "action";
+  // an identity in use by a live connection is not one to throw away
+  identity.disabled = blocked || (hasIdentity && state.connected);
+
+  const connection = el("connectionButton");
+  connection.textContent = state.connected ? "Disconnect" : "Connect";
+  connection.name = state.connected ? "dont" : "action";
+  connection.disabled = blocked || (!state.connected && !hasIdentity);
+
+  const message = el("message");
+  message.disabled = !state.connected;
+  message.placeholder = state.connected ? "Type something to send" : "Connect to send a message";
   el("sendButton").disabled = !state.connected;
 }
 
@@ -108,7 +135,7 @@ async function busy(fn) {
 // pointed at, so ask it for both.
 async function readMeta() {
   try {
-    const resp = await fetch("/meta");
+    const resp = await fetch(appetizerUrl("/meta"));
     const meta = await resp.json();
     if (meta.qualifier) {
       state.service = meta.qualifier + "_" + DEFAULT_SERVICE;
@@ -120,6 +147,9 @@ async function readMeta() {
     log("could not read /meta, assuming service name " + DEFAULT_SERVICE);
   }
 
+  if (APPETIZER) {
+    log("using the appetizer at " + APPETIZER);
+  }
   if (state.controller) {
     log("using the controller at " + state.controller);
   } else {
@@ -186,11 +216,17 @@ function waitForWasm() {
 // and password. A demo server can mint those on demand with no identity provider
 // to configure, which is why the demo uses them.
 async function getUpdbCredentials() {
-  setStep("identity", "working", "asking the appetizer for a username and password...");
-  const resp = await fetch("/sample-updb");
+  setStep("identity", "working", REQUESTED_NAME
+    ? "asking the appetizer for " + REQUESTED_NAME + "..."
+    : "asking the appetizer for a username and password...");
+
+  const query = REQUESTED_NAME ? "?name=" + encodeURIComponent(REQUESTED_NAME) : "";
+  const resp = await fetch(appetizerUrl("/sample-updb") + query);
   if (!resp.ok) {
-    setStep("identity", "failed", "the appetizer would not create an identity");
-    throw new Error("could not get credentials: HTTP " + resp.status);
+    // the appetizer explains a rejected name in the body, which is worth showing
+    const detail = (await resp.text()).trim();
+    setStep("identity", "failed", detail || "the appetizer would not create an identity");
+    throw new Error(detail || "could not get credentials: HTTP " + resp.status);
   }
   const credentials = await resp.json();
 
@@ -203,7 +239,7 @@ async function getUpdbCredentials() {
 
 function identityDetail() {
   if (!state.updb) {
-    return "no identity yet";
+    return REQUESTED_NAME ? "will ask for " + REQUESTED_NAME : "no identity yet";
   }
   return state.updb.username + " - username/password, stored in this browser";
 }
@@ -223,7 +259,7 @@ async function connect() {
     throw err;
   }
   state.connected = true;
-  setStep("connect", "done", "connected to " + info.service + " via " + info.controller);
+  setStep("connect", "done", "Connected to " + state.controller);
   addMessage("system", "connection", "end to end encrypted connection to " + info.service + " established");
 
   try {
@@ -248,11 +284,20 @@ function forgetIdentity() {
   log("identity removed from local storage");
 }
 
-el("updbButton").addEventListener("click", () => busy(getUpdbCredentials));
-el("connectButton").addEventListener("click", () => busy(connect));
-el("disconnectButton").addEventListener("click", () => busy(disconnect));
-el("forgetButton").addEventListener("click", () => busy(forgetIdentity));
-el("clearLogButton").addEventListener("click", () => {
+// the state is read at click time, so the handlers never need rebinding
+el("identityButton").addEventListener("click", () => busy(state.updb ? forgetIdentity : getUpdbCredentials));
+el("connectionButton").addEventListener("click", () => busy(state.connected ? disconnect : connect));
+// these live inside a <summary>, which would otherwise toggle the pane shut
+function onSummaryButton(id, action) {
+  el(id).addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    action();
+  });
+}
+
+onSummaryButton("clearMessagesButton", clearMessages);
+onSummaryButton("clearLogButton", () => {
   el("log").textContent = "";
 });
 
@@ -267,7 +312,7 @@ el("sendForm").addEventListener("submit", (event) => {
   addMessage("sent", "you", text);
   busy(async () => {
     await zitiWasm.send(text);
-    setStep("connect", "done", "connected to " + state.service);
+    setStep("connect", "done", "Connected to " + state.controller);
   });
 });
 

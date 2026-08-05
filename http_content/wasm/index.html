@@ -8,6 +8,7 @@
   <link rel="icon" href="../favicon.ico">
   <link href="https://fonts.googleapis.com/css?family=Russo+One" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css?family=Open+Sans:300,400,600,700" rel="stylesheet" />
+  <link rel="stylesheet" href="../reflectMessages.css">
   <link rel="stylesheet" href="wasm.css">
 </head>
 
@@ -17,81 +18,99 @@
   <main>
     <header>
       <h1>Reflect, From Your Browser</h1>
-      <h2>
-        The OpenZiti golang sdk, compiled to WebAssembly. This page gets its own identity and dials the
-        reflect service over a zero trust connection - no tunneler, no agent, no browser extension.
-      </h2>
+      <h2>The OpenZiti golang sdk compiled to WebAssembly - no tunneler, no agent, no browser extension.</h2>
     </header>
 
     <section class="card">
+      <!-- these three are a real sequence: the sdk has to load before an identity
+           can be fetched, and both before a service can be dialed -->
+      <!-- each action sits beside the state it changes, and its label and style
+           swap with that state - see updateButtons -->
       <div class="steps">
         <div class="step" id="step-wasm">
-          <span class="dot"></span>
-          <div>
-            <div class="step-title">Load the wasm client</div>
+          <div class="step-body">
+            <div class="step-head">
+              <span class="dot"></span>
+              <span class="step-title">Load the wasm client</span>
+            </div>
             <div class="step-detail" id="detail-wasm">waiting...</div>
           </div>
         </div>
         <div class="step" id="step-identity">
-          <span class="dot"></span>
-          <div>
-            <div class="step-title">Get an identity</div>
+          <div class="step-body">
+            <div class="step-head">
+              <span class="dot"></span>
+              <span class="step-title">Get an identity</span>
+            </div>
             <div class="step-detail" id="detail-identity">no identity yet</div>
           </div>
+          <button name="action" id="identityButton" type="button" disabled>Get an Identity</button>
         </div>
         <div class="step" id="step-connect">
-          <span class="dot"></span>
-          <div>
-            <div class="step-title">Dial the reflect service</div>
+          <div class="step-body">
+            <div class="step-head">
+              <span class="dot"></span>
+              <span class="step-title">Connect to OpenZiti</span>
+            </div>
             <div class="step-detail" id="detail-connect">not connected</div>
           </div>
+          <button name="action" id="connectionButton" type="button" disabled>Connect</button>
         </div>
       </div>
-
-      <div class="actions">
-        <button name="action" id="updbButton" disabled>Get an Identity</button>
-        <button name="action" id="connectButton" disabled>Connect</button>
-        <button name="dont" id="disconnectButton" disabled>Disconnect</button>
-        <button name="dont" id="forgetButton" disabled>Forget Identity</button>
-      </div>
-
-      <p class="hint">
-        The identity is a throwaway username and password, kept in this browser's local storage. A demo can
-        hand those out on the spot, which is why they're used here; a production deployment could instead
-        authenticate with OIDC, through an external JWT signer on the network. What a browser cannot use is a
-        certificate identity - OpenZiti certificate authentication is mutual TLS, and no JavaScript api can
-        attach a client certificate to a request.
-      </p>
 
       <div class="error" id="error" hidden></div>
     </section>
 
     <section class="card">
       <label for="message">Reflect</label>
-      <div id="messages" class="messages">
-        <div class="placeholder">Anything you send is echoed back by the reflect server over OpenZiti.</div>
-      </div>
       <form id="sendForm" class="sendrow" autocomplete="off">
-        <input type="text" id="message" name="message" placeholder="Type something to send" maxlength="900" disabled>
+        <input type="text" id="message" name="message" placeholder="Connect to send a message" maxlength="900" disabled>
         <button name="action" type="submit" id="sendButton" disabled>Send</button>
       </form>
     </section>
 
-    <section class="card">
-      <label>
-        SDK Log
+    <details class="card logcard">
+      <summary>
+        Reflect log
+        <button name="dont" class="tiny" id="clearMessagesButton" type="button">clear</button>
+      </summary>
+      <div id="messages" class="messages">
+        <div class="placeholder" id="messagesPlaceholder">Anything you send is echoed back by the reflect server
+          over OpenZiti.</div>
+      </div>
+    </details>
+
+    <details class="card logcard">
+      <summary>
+        SDK log
         <button name="dont" class="tiny" id="clearLogButton" type="button">clear</button>
-      </label>
+      </summary>
       <pre id="log" class="log"></pre>
-    </section>
+    </details>
 
     <footer>
-      <a href="/">back to the appetizer</a> &middot;
       <a href="https://openziti.io">openziti.io</a> &middot;
       <a href="https://github.com/openziti-test-kitchen/appetizer">source</a>
     </footer>
   </main>
 
+  <!-- the same realtime widget the appetizer's own pages show: reflect traffic
+       from every client on the network, not just this tab -->
+  <div class="page-wrapper bg-img-1">
+    <span style="color: whitesmoke; font-weight: bold;">Realtime "Reflect" Messages</span>
+    <div class="messagebox">
+      <div class="innerMsgBox">
+        <div id="bubs" class="chat-bubbles">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // chat.js reads /sse relative to the page unless told otherwise
+    window.SSE_BASE = new URLSearchParams(location.search).get("appetizer") || "";
+  </script>
+  <script src="../chat.js"></script>
   <script src="wasm_exec.js"></script>
   <script src="app.js"></script>
 </body>

@@ -14,7 +14,6 @@ body {
   font-size: 16px;
   font-family: 'Open Sans', Arial, sans-serif;
   color: var(--ziti-slate);
-  min-height: 100vh;
 }
 
 /* the same skewed gradient the rest of the appetizer uses */
@@ -31,40 +30,45 @@ body {
 
 main {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100dvh;
   max-width: 760px;
   margin: 0 auto;
-  padding: 40px 16px 60px;
+  padding: 24px 16px 12px;
+  box-sizing: border-box;
 }
 
 header {
   text-align: center;
-  margin-bottom: 24px;
+  flex: 0 0 auto;
 }
 
 h1 {
   font-family: 'Russo One', Arial, sans-serif;
   font-weight: 400;
-  font-size: 1.9rem;
-  line-height: 2.2rem;
+  font-size: 1.6rem;
+  line-height: 1.9rem;
   color: #ffffff;
-  margin: 0 0 12px;
+  margin: 0 0 6px;
 }
 
 h2 {
   font-weight: 300;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  font-size: 0.85rem;
+  line-height: 1.25rem;
   color: rgba(255, 255, 255, 0.92);
   margin: 0 auto;
-  max-width: 560px;
+  max-width: 620px;
 }
 
 .card {
   background: rgba(246, 247, 251, 0.94);
-  border-radius: 20px;
+  border-radius: 16px;
   box-shadow: 0 5px 25px 0 rgba(0, 0, 0, 0.12);
-  padding: 24px;
-  margin-bottom: 20px;
+  padding: 16px 18px;
+  flex: 0 0 auto;
 }
 
 @supports ((-webkit-backdrop-filter: saturate(180%) blur(20px)) or (backdrop-filter: saturate(180%) blur(20px))) {
@@ -77,7 +81,7 @@ h2 {
 
 label {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   font-size: 14px;
   font-weight: 400;
   text-transform: uppercase;
@@ -87,21 +91,39 @@ label {
 .steps {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .step {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
 
+/* lets a long detail wrap rather than push the button out of the card */
+.step-body {
+  min-width: 0;
+}
+
+.step button {
+  flex: 0 0 auto;
+  /* both buttons keep one width so the rows stay aligned and nothing shifts when
+     a label swaps */
+  min-width: 148px;
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .step .dot {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #cfd6e4;
-  margin-top: 5px;
   flex: 0 0 auto;
   transition: background 0.3s ease;
 }
@@ -120,32 +142,28 @@ label {
 
 .step-title {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 13px;
   color: var(--ziti-navy);
 }
 
 .step-detail {
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.15rem;
+  margin-top: 2px;
+  padding-left: 18px;
   color: var(--ziti-slate);
   word-break: break-word;
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 22px;
-}
-
 button[name='action'],
 button[name='dont'] {
-  padding: 0 22px;
-  font-size: 14px;
+  padding: 0 16px;
+  font-size: 12px;
   font-weight: 600;
   font-family: 'Open Sans', Arial, sans-serif;
   text-transform: uppercase;
-  line-height: 44px;
-  height: 46px;
+  line-height: 36px;
+  height: 38px;
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -187,15 +205,9 @@ button.tiny {
   vertical-align: middle;
 }
 
-.hint {
-  font-size: 13px;
-  line-height: 1.4rem;
-  margin: 18px 0 0;
-}
-
 .error {
-  margin-top: 16px;
-  padding: 12px 14px;
+  margin-top: 12px;
+  padding: 10px 12px;
   border-radius: 10px;
   background: rgba(244, 4, 77, 0.08);
   border: 1px solid rgba(244, 4, 77, 0.35);
@@ -206,7 +218,7 @@ button.tiny {
 }
 
 .messages {
-  height: 240px;
+  height: 170px;
   overflow-y: auto;
   background: #ffffff;
   border: 2px solid #ffffff;
@@ -248,13 +260,14 @@ button.tiny {
 
 .sendrow {
   display: flex;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 10px;
+  flex: 0 0 auto;
 }
 
 .sendrow input {
   flex: 1 1 auto;
-  height: 46px;
+  height: 38px;
   padding: 0 14px;
   font-size: 1rem;
   color: #434c5e;
@@ -268,12 +281,36 @@ button.tiny {
   border-color: var(--ziti-blue);
 }
 
+/* the field is only usable once a connection is up, so it should not look ready */
+.sendrow input:disabled {
+  background: rgba(236, 238, 242, 0.55);
+  border-color: rgba(236, 238, 242, 0.55);
+  color: #8a93a2;
+  cursor: not-allowed;
+}
+
+.sendrow input:disabled::placeholder {
+  color: #8a93a2;
+}
+
+.logcard summary {
+  cursor: pointer;
+  font-size: 12px;
+  text-transform: uppercase;
+  color: #434c5e;
+  list-style-position: inside;
+}
+
+.logcard[open] summary {
+  margin-bottom: 8px;
+}
+
 .log {
-  height: 180px;
+  height: 130px;
   overflow: auto;
   margin: 0;
-  padding: 12px;
-  background: #1f2430;
+  padding: 10px;
+  background: var(--ziti-navy);
   color: #d7dce6;
   border-radius: 12px;
   font-size: 12px;
@@ -282,14 +319,17 @@ button.tiny {
   word-break: break-word;
 }
 
+/* the footer sits below the gradient, on the light page background */
 footer {
   text-align: center;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  flex: 0 0 auto;
+  margin-top: auto;
+  color: var(--ziti-slate);
 }
 
 footer a {
-  color: #ffffff;
+  color: var(--ziti-blue);
   font-weight: 600;
   text-decoration: none;
 }
@@ -300,11 +340,54 @@ footer a:hover {
 
 @media (max-width: 600px) {
   main {
-    padding-top: 20px;
+    padding-top: 16px;
   }
 
   h1 {
-    font-size: 1.5rem;
-    line-height: 1.8rem;
+    font-size: 1.3rem;
+    line-height: 1.6rem;
+  }
+
+  .step {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+}
+
+/* too short to fit a single view - let the page scroll rather than clip */
+@media (max-height: 560px) {
+  main {
+    height: auto;
+  }
+
+  .messages,
+  .log {
+    height: 120px;
+  }
+}
+
+/* The shared realtime widget is built for a dark backdrop: its label is whitesmoke
+   and its bubbles are near white. On the other pages bg-img-1 provides that with a
+   remote image; here both disappear against the light page, so give the panel a
+   dark surface of its own, in the page's own navy. */
+.page-wrapper.bg-img-1 {
+  background: rgba(0, 37, 103, 0.94);
+  box-shadow: 0 5px 25px 0 rgba(0, 37, 103, 0.25);
+}
+
+@media (max-width: 1024px) {
+  .page-wrapper {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }
