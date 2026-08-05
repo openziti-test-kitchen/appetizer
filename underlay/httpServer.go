@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"openziti-test-kitchen/appetizer/clients/common"
 	"openziti-test-kitchen/appetizer/manage"
+	"openziti-test-kitchen/appetizer/static"
 	"os"
+	"regexp"
 	"strings"
 	"text/template"
 	"time"
@@ -78,8 +80,10 @@ func (u Server) Start() {
 	mux.Handle("/messages", http.HandlerFunc(u.messagesHandler))
 	mux.Handle("/getinvite", http.HandlerFunc(u.inviteHandler))
 	mux.Handle("/sample", http.HandlerFunc(u.sample))
-	mux.Handle("/meta", http.HandlerFunc(u.meta))
-	mux.Handle("/", http.FileServer(http.Dir("http_content")))
+	// the browser client reads these two, and may be served from another origin
+	mux.Handle("/sample-updb", crossOrigin(u.sampleUpdb))
+	mux.Handle("/meta", crossOrigin(u.meta))
+	mux.Handle("/", static.Precompressed(http.Dir("http_content")))
 
 	// Get the current working directory
 	wd, err := os.Getwd()
@@ -327,8 +331,113 @@ func (u Server) sample(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(jwtToken))
 }
 
+// identityNameChars is what a caller supplied name may contain. Email addresses are
+// the identifier the demo suggests, so '@' and '.' are allowed.
+var identityNameChars = regexp.MustCompile(`^[a-zA-Z0-9._@+-]+$`)
+
+// requestedIdentityName is the scoped name to create for a request: the one the
+// caller asked for with ?name=, or a generated one when they did not.
+//
+// The name doubles as the UPDB username, which a controller requires to be between
+// 4 and 100 characters, and it is checked after scoping because that is the value
+// that gets sent.
+func (u Server) requestedIdentityName(r *http.Request) (string, error) {
+	requested := strings.TrimSpace(r.URL.Query().Get("name"))
+	if requested == "" {
+		return u.scopedName(common.GetRandomName()), nil
+	}
+
+	if !identityNameChars.MatchString(requested) {
+		return "", fmt.Errorf("a name may only contain letters, digits and . _ @ + -")
+	}
+
+	scoped := u.scopedName(requested)
+	if len(scoped) < 4 || len(scoped) > 100 {
+		return "", fmt.Errorf("a name has to be between 4 and 100 characters once this instance's prefix is added")
+	}
+	return scoped, nil
+}
+
+// crossOrigin allows script on any origin to read a response, and answers the
+// preflight requests that go with it.
+//
+// It is used on the endpoints the browser client reads, because that page can be
+// served from a different origin than the appetizer it talks to. Both are
+// unauthenticated and return nothing specific to the caller, so a permissive
+// origin exposes nothing that a direct request would not.
+func crossOrigin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// sampleUpdb is the username/password counterpart to sample. Instead of a
+// one time token that enrolls into a certificate, it hands back credentials the
+// caller can authenticate with directly.
+//
+// The browser client needs this. Certificate authentication is mutual TLS and a
+// web page cannot present a client certificate, so a certificate identity is
+// unusable from a browser however it was obtained.
+func (u Server) sampleUpdb(w http.ResponseWriter, r *http.Request) {
+	name, err := u.requestedIdentityName(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	manage.DeleteIdentity(name)
+
+	username, password, createErr := manage.CreateUpdbIdentity(
+		rest_model.IdentityTypeUser,
+		name,
+		&rest_model.Attributes{u.scopedName("demo.clients")},
+	)
+	if createErr != nil {
+		logrus.Errorf("could not create a username/password identity: %v", createErr)
+		http.Error(w, "Could not create an identity", http.StatusInternalServerError)
+		return
+	}
+
+	response := map[string]string{
+		"identity": name,
+		"username": username,
+		"password": password,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(response)
+}
+
+// browserController is the controller url handed to the browser client, which
+// cannot work it out for itself: a username/password credential carries no
+// address, and a controller advertises only the hostname sdk clients use even when
+// it is reachable under another.
+//
+// The controller the appetizer manages is the default and is correct whenever the
+// same hostname serves browsers - it needs a publicly trusted certificate and
+// permissive CORS to do so. Networks that put a separate hostname in front of the
+// client API for browsers set OPENZITI_BROWSER_CTRL to it.
+func browserController() string {
+	if browserCtrl := strings.TrimSpace(os.Getenv("OPENZITI_BROWSER_CTRL")); browserCtrl != "" {
+		return browserCtrl
+	}
+	return manage.CtrlAddress
+}
+
 func (u Server) meta(w http.ResponseWriter, r *http.Request) {
-	response := map[string]string{"qualifier": u.instanceIdentifier}
+	response := map[string]string{
+		"qualifier":         u.instanceIdentifier,
+		"browserController": browserController(),
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

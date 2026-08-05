@@ -1334,6 +1334,15 @@
 go run clients/curlz.go {{ .HttpSvc }} {{ .Name }}.jwt</pre>
           </div>
           <div class="col-md-8 col-md-offset-2 col-sm-12">
+            <h3 class="mb8">Or skip the toolchain entirely</h3>
+            <button class="btn btn-primary btn-block mb16" name="action" type="button"
+              onclick="window.location.href ='/wasm/'" style="margin: 10px;">
+              Run it in your Browser
+            </button>
+            <p style="padding-bottom: 24px;">The browser client is this same go sdk compiled to WebAssembly.
+              It gets its own throwaway identity and dials the reflect service straight from your browser tab.</p>
+          </div>
+          <div class="col-md-8 col-md-offset-2 col-sm-12">
             <img src="overview.png" style="background: #f5f5f5; width: 97%;padding: 10px;border-radius: 10px;">
           </div>
         </div>

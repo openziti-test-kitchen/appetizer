@@ -346,6 +346,10 @@
                     Add to OpenZiti
                   </button>
                 </form>
+                <button class="btn btn-primary btn-block mb16" name="action" type="button"
+                  onclick="tryInBrowser()">
+                  Try it in your Browser
+                </button>
                 <form method="POST" action="/add-me-to-openziti?randomizer=true">
                   <input type="hidden">
                   <div class="form-group">
@@ -362,6 +366,14 @@
       </div>
     </div>
 
+  <script>
+    // hand whatever name was typed above to the browser client, which uses it as
+    // the identity name
+    function tryInBrowser() {
+      var name = document.getElementById('name').value.trim();
+      window.location.href = name ? '/wasm/?name=' + encodeURIComponent(name) : '/wasm/';
+    }
+  </script>
 </body>
 
 </html>

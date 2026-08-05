@@ -45,7 +45,7 @@ function newEventSourceHandler() {
         }
 
         console.log("connecting to event source at /sse")
-        source = new EventSource("/sse");
+        source = new EventSource((window.SSE_BASE || "") + "/sse");
         connected = true;
         console.log("CONNECTED TO SSE");
 

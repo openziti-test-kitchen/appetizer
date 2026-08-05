@@ -4,3 +4,11 @@ build
 *.json
 .run
 appetizer
+
+# produced by buildWasm.sh
+http_content/wasm/appetizer.wasm
+http_content/wasm/appetizer.wasm.gz
+http_content/wasm/wasm_exec.js
+
+# docker compose stack pki, database and router identity
+.ziti/

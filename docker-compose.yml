@@ -1,25 +1,66 @@
 services:
+  # The controller runs the quickstart without its own router, so the router in
+  # this stack can be configured with a wss listener the browser client can use.
+  # Its PKI and database land in ./.ziti, which is also where the CA a browser
+  # has to trust comes from - see the README.
   quickstart:
     image: openziti/ziti-cli
-    command: edge quickstart --ctrl-address quickstart --router-address quickstart
+    command: edge quickstart --no-router --home /ziti --ctrl-address quickstart.127.0.0.1.nip.io
     healthcheck:
-      test: ["CMD", "curl", "-sk", "https://quickstart:1280"]
-      interval: 1s
+      test: ["CMD", "curl", "-sk", "https://localhost:1280/edge/client/v1/version"]
+      interval: 2s
       timeout: 3s
-      retries: 30
+      retries: 45
     environment:
       - PFXLOG_NO_JSON=true
-      - ZITI_CTRL_EDGE_ADVERTISED_ADDRESS=quickstart
+      - ZITI_CTRL_EDGE_ADVERTISED_ADDRESS=quickstart.127.0.0.1.nip.io
+    volumes:
+      - ./.ziti:/ziti
+    networks:
+      default:
+        # the controller advertises itself under this name, so it has to resolve to
+        # this container from inside the network as well as to 127.0.0.1 outside it
+        aliases:
+          - quickstart.127.0.0.1.nip.io
     ports:
       - 1280:1280
+
+  router:
+    image: openziti/ziti-cli
+    depends_on:
+      quickstart:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/etc/ziti/router-bootstrap.sh"]
+    environment:
+      - PFXLOG_NO_JSON=true
+      - ZITI_CTRL=https://quickstart.127.0.0.1.nip.io:1280
+      - ZITI_USER=admin
+      - ZITI_PWD=admin
+      - ZITI_HOME=/ziti
+      - ROUTER_NAME=compose-router
+    volumes:
+      - ./.ziti:/ziti
+      - ./docker/router.yaml:/etc/ziti/router.yaml:ro
+      - ./docker/router-bootstrap.sh:/etc/ziti/router-bootstrap.sh:ro
+    networks:
+      default:
+        # the router advertises itself under this name. On the host it resolves to
+        # 127.0.0.1 through nip.io; in here it has to resolve to this container.
+        aliases:
+          - router.127.0.0.1.nip.io
+    ports:
+      # both edge listeners share this port, split by ALPN - see docker/router.yaml
       - 3022:3022
+
   appetizer:
-    image: openziti/appetizer
+    # until the browser client is published, build it locally with
+    # ./publishContainer.sh local and run with APPETIZER_IMAGE=openziti/appetizer:local
+    image: ${APPETIZER_IMAGE:-openziti/appetizer}
     depends_on:
       quickstart:
         condition: service_healthy
     environment:
-      - OPENZITI_CTRL=https://quickstart:1280
+      - OPENZITI_CTRL=https://quickstart.127.0.0.1.nip.io:1280
       - OPENZITI_USER=admin
       - OPENZITI_PWD=admin
       - OPENZITI_DEMO_INSTANCE=local
