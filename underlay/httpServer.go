@@ -425,9 +425,9 @@ func (u Server) sampleUpdb(w http.ResponseWriter, r *http.Request) {
 // The controller the appetizer manages is the default and is correct whenever the
 // same hostname serves browsers - it needs a publicly trusted certificate and
 // permissive CORS to do so. Networks that put a separate hostname in front of the
-// client API for browsers set OPENZITI_BROWSER_CTRL to it.
+// client API for browsers set OPENZITI_CTRL_PUBLIC to it.
 func browserController() string {
-	if browserCtrl := strings.TrimSpace(os.Getenv("OPENZITI_BROWSER_CTRL")); browserCtrl != "" {
+	if browserCtrl := strings.TrimSpace(os.Getenv("OPENZITI_CTRL_PUBLIC")); browserCtrl != "" {
 		return browserCtrl
 	}
 	return manage.CtrlAddress
