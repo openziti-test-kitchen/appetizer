@@ -1,10 +1,25 @@
 services:
+  # ./.ziti is a bind mount, so docker creates it root owned when it does not
+  # already exist, and the ziti image runs as uid 2171 and cannot write it - the
+  # controller dies on 'mkdir /ziti/pki: permission denied'. This hands the
+  # directory over before anything else starts, so a clone needs no host setup and
+  # no sudo. a+rX keeps the root CA readable, which a browser client needs.
+  init-ziti-dir:
+    image: busybox
+    user: root
+    command: sh -c "mkdir -p /ziti && chown -R 2171:2171 /ziti && chmod -R a+rX /ziti"
+    volumes:
+      - ./.ziti:/ziti
+
   # The controller runs the quickstart without its own router, so the router in
   # this stack can be configured with a wss listener the browser client can use.
   # Its PKI and database land in ./.ziti, which is also where the CA a browser
   # has to trust comes from - see the README.
   quickstart:
     image: openziti/ziti-cli
+    depends_on:
+      init-ziti-dir:
+        condition: service_completed_successfully
     command: edge quickstart --no-router --home /ziti --ctrl-address quickstart.127.0.0.1.nip.io
     healthcheck:
       test: ["CMD", "curl", "-sk", "https://localhost:1280/edge/client/v1/version"]

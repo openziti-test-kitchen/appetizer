@@ -23,6 +23,16 @@ fi
 # override to publish somewhere other than the official repo, e.g. a fork testing the workflow
 _IMAGE="${APPETIZER_IMAGE:-openziti/appetizer}"
 
+# docker-compose.yml reads APPETIZER_IMAGE as a whole image reference, tag included, so
+# anyone running the compose stack has it set to something like openziti/appetizer:local.
+# This script appends its own tag, so drop one if it is already there - otherwise the
+# build fails on openziti/appetizer:local:local. Only the last path segment is examined,
+# so a registry with a port (localhost:5000/appetizer) survives.
+_LAST_SEGMENT="${_IMAGE##*/}"
+if [ "${_LAST_SEGMENT}" != "${_LAST_SEGMENT%:*}" ]; then
+  _IMAGE="${_IMAGE%:*}"
+fi
+
 docker buildx create \
   --use --name=ziti-ziti-appetizer-builder --driver docker-container 2>/dev/null \
   || docker buildx use --default ziti-ziti-appetizer-builder
