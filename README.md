@@ -45,10 +45,11 @@ go run .\main.go
 
 ## Running with Docker Compose
 
-`docker-compose.yml` brings up a local stack of three services:
+`docker-compose.yml` brings up a local stack:
 
 | Service | What it is |
 |---|---|
+| `init-ziti-dir` | runs once, hands `./.ziti` to the uid the ziti image runs as, then exits |
 | `quickstart` | a ziti controller, run with `--no-router` so the router below can be configured for browsers |
 | `router` | an edge router serving both a `tls` listener for the command line clients and a `wss` listener for the browser client, on one port |
 | `appetizer` | this project, namespaced as `local`, at http://localhost:18000 |
@@ -57,8 +58,20 @@ go run .\main.go
 docker compose up
 ```
 
-The controller's PKI, database and the router's identity are written to `./.ziti`, which is gitignored. Delete
-that directory to start the network over.
+That is the whole setup. No directories to create, no permissions to fix.
+
+The controller's PKI, database and the router's identity are written to `./.ziti`, which is gitignored. To start the
+network over, delete that directory and bring the stack back up:
+
+```bash
+docker compose down
+sudo rm -rf .ziti      # sudo because the files inside belong to the ziti container's uid
+docker compose up
+```
+
+`init-ziti-dir` exists because `./.ziti` is a bind mount: docker creates it root owned when it is missing, and the ziti
+image runs as uid 2171, so the controller would fail on `mkdir /ziti/pki: permission denied`. The init service chowns the
+directory before anything else starts.
 
 ### Addressing
 
